@@ -225,6 +225,12 @@ button{font:inherit;color:inherit}
   var COLORS = ['#20293a', '#c62828', '#1f6feb', '#0f9d58', '#e8a317', '#7b4fd0', '#d63384', '#ffffff'];
   var WIDTHS = [2, 4, 8];
   var STICKY_COLORS = ['#ffe9a8', '#ffd1d1', '#cfe8ff', '#d8f5d0', '#ffd9f0', '#e6dcff'];
+  var LIM = {
+    coord: 200000, size: 8000, points: 20000, text: 8000, boards: 100,
+    objsPerBoard: 5000, objsTotal: 20000, pointsTotal: 400000,
+    srcLen: 6000000, srcTotal: 40000000
+  };
+  var HEX = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
   var cv = document.getElementById('cv');
   var ctx = cv.getContext('2d');
@@ -250,12 +256,6 @@ button{font:inherit;color:inherit}
   var lastTap = 0, lastTapX = 0, lastTapY = 0;
   var eraserPos = null;
   var imgCache = new Map();
-  var LIM = {
-    coord: 200000, size: 8000, points: 20000, text: 8000, boards: 100,
-    objsPerBoard: 5000, objsTotal: 20000, pointsTotal: 400000,
-    srcLen: 6000000, srcTotal: 40000000
-  };
-  var HEX = /^#[0-9a-fA-F]{3,8}$/;
   var saveTimer = null;
   var storageWarned = false;
   var saveState = 'saved';
@@ -275,17 +275,31 @@ button{font:inherit;color:inherit}
     return { v: 1, cur: b.id, boards: [b] };
   }
   function parseState(raw) {
-    if (!raw) return null;
+    if (!raw || typeof raw !== 'string') return null;
     var s;
     try { s = JSON.parse(raw); } catch (e) { return null; }
-    if (!s || !Array.isArray(s.boards) || !s.boards.length) return null;
-    s.boards.forEach(function (b) {
-      if (!b.id) b.id = uid();
-      if (!Array.isArray(b.objs)) b.objs = [];
-      if (!b.cam || typeof b.cam.s !== 'number') b.cam = { x: 0, y: 0, s: 1 };
-    });
-    if (!s.boards.some(function (b) { return b.id === s.cur; })) s.cur = s.boards[0].id;
-    return s;
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    if (!Array.isArray(s.boards)) return null;
+    var boards = [], seen = {};
+    for (var i = 0; i < s.boards.length && boards.length < LIM.boards; i++) {
+      var b = s.boards[i];
+      if (!b || typeof b !== 'object' || Array.isArray(b)) continue;
+      var id = (typeof b.id === 'string' && b.id) ? b.id.slice(0, 40) : uid();
+      if (seen[id]) id = uid();
+      seen[id] = 1;
+      boards.push({
+        id: id,
+        name: (typeof b.name === 'string' && b.name.trim()) ? b.name.trim().slice(0, 48) : 'لوح',
+        objs: Array.isArray(b.objs) ? b.objs : [],
+        cam: (b.cam && typeof b.cam === 'object' && typeof b.cam.x === 'number' && isFinite(b.cam.x) &&
+              typeof b.cam.y === 'number' && isFinite(b.cam.y) && typeof b.cam.s === 'number' &&
+              b.cam.s > 0.05 && b.cam.s < 8)
+          ? { x: b.cam.x, y: b.cam.y, s: b.cam.s } : { x: 0, y: 0, s: 1 }
+      });
+    }
+    if (!boards.length) return null;
+    var cur = (typeof s.cur === 'string' && seen[s.cur]) ? s.cur : boards[0].id;
+    return { v: 1, cur: cur, boards: boards };
   }
   function loadState() {
     var raw = null;
@@ -338,7 +352,7 @@ button{font:inherit;color:inherit}
       localStorage.setItem(LS, json);
       if (localStorage.getItem(LS) !== json) throw new Error('verify failed');
       lastGood = json;
-      if (prevRaw && prevRaw !== json && prevRaw.length < 900000) {
+      if (prevRaw && prevRaw !== json && prevRaw.length < 4000000) {
         try { localStorage.setItem(LS + '_prev', prevRaw); } catch (e2) {}
       }
       setSaveState('saved');
@@ -1662,22 +1676,44 @@ button{font:inherit;color:inherit}
     if (!jobs.length) return Promise.resolve(true);
     return Promise.all(jobs).then(function (r) { return r.every(Boolean); });
   }
-  function sanitizeLoaded() {
-    var dropped = 0, total = 0;
-    state.boards.forEach(function (b) {
+  function sanitizeBoards(boards) {
+    var dropped = 0, totalObjs = 0, totalPoints = 0, totalSrc = 0, out = [];
+    for (var i = 0; i < boards.length && out.length < LIM.boards; i++) {
+      var b = boards[i];
+      if (!b || typeof b !== 'object' || Array.isArray(b)) { dropped++; continue; }
+      var raw = Array.isArray(b.objs) ? b.objs : [];
       var keep = [];
-      (b.objs || []).forEach(function (o) {
-        total++;
-        var c = cleanObj(o);
-        if (c) keep.push(c); else dropped++;
-      });
+      for (var j = 0; j < raw.length; j++) {
+        if (keep.length >= LIM.objsPerBoard) { dropped++; continue; }
+        var c = cleanObj(raw[j]);
+        if (!c) { dropped++; continue; }
+        totalObjs++;
+        if (c.type === 'stroke') totalPoints += c.points.length;
+        if (c.type === 'image') totalSrc += c.src.length;
+        if (totalObjs > LIM.objsTotal || totalPoints > LIM.pointsTotal || totalSrc > LIM.srcTotal) { dropped++; continue; }
+        keep.push(c);
+      }
       b.objs = keep;
-    });
-    if (dropped) {
-      try { localStorage.setItem(LS + '_corrupt_objects', JSON.stringify({ at: Date.now(), dropped: dropped })); } catch (e) {}
-      toast('شيلت ' + dropped + ' عنصر تالف من آخر حفظ. باقي الشغل زي ما هو.');
+      out.push(b);
     }
-    return { dropped: dropped, total: total };
+    return { boards: out, dropped: dropped };
+  }
+  function sanitizeLoaded() {
+    var before = state.boards.length;
+    var res = sanitizeBoards(state.boards);
+    if (!res.boards.length) {
+      state = defaultState();
+      syncCam();
+      return { dropped: 0, total: 0, reset: true };
+    }
+    state.boards = res.boards;
+    if (!state.boards.some(function (b) { return b.id === state.cur; })) state.cur = state.boards[0].id;
+    if (res.dropped) {
+      try { localStorage.setItem(LS + '_corrupt_objects', JSON.stringify({ at: Date.now(), dropped: res.dropped })); } catch (e) {}
+      toast('شيلت ' + res.dropped + ' عنصر تالف من آخر حفظ. باقي الشغل زي ما هو.');
+    }
+    if (before !== state.boards.length) renderBoards();
+    return { dropped: res.dropped };
   }
 
   el.filejson.addEventListener('change', function (e) {
@@ -1691,6 +1727,12 @@ button{font:inherit;color:inherit}
       try { data = JSON.parse(String(fr.result)); } catch (err) { toast('الملف مش JSON صالح، واللوحات زي ما هي'); return; }
       var res = readImport(data);
       if (res.error) { toast(res.error + '، واللوحات زي ما هي'); return; }
+      var cleaned = sanitizeBoards(res.state.boards);
+      if (cleaned.dropped || cleaned.boards.length !== res.state.boards.length) {
+        toast('الملف فيه بيانات مش صالحة، واللوحات زي ما هي');
+        return;
+      }
+      res.state.boards = cleaned.boards;
       verifyImages(res.state.boards).then(function (ok) {
         if (!ok) { toast('فيه صورة تالفة في الملف، واللوحات زي ما هي'); return; }
         if (!confirm('هيتم استبدال اللوحات الحالية بالنسخة اللي في الملف. تكمل؟')) return;
