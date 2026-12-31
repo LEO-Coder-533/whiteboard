@@ -287,7 +287,7 @@ button{font:inherit;color:inherit}
     for (var i = 0; i < s.boards.length && boards.length < LIM.boards; i++) {
       var b = s.boards[i];
       if (!b || typeof b !== 'object' || Array.isArray(b)) continue;
-      if (b.objs != null && !Array.isArray(b.objs)) continue;
+      if (Object.prototype.hasOwnProperty.call(b, 'objs') && !Array.isArray(b.objs)) continue;
       var id = (typeof b.id === 'string' && b.id) ? b.id.slice(0, 40) : uid();
       if (seen[id]) id = uid();
       seen[id] = 1;
@@ -360,7 +360,12 @@ button{font:inherit;color:inherit}
         var prevBytes = 0;
         try { prevBytes = new Blob([prevRaw]).size; } catch (e4) { prevBytes = prevRaw.length * 2; }
         if (prevBytes <= 3500000) {
-          try { localStorage.setItem(LS + '_prev', prevRaw); } catch (e2) {}
+          try {
+            localStorage.setItem(LS + '_prev', prevRaw);
+            if (localStorage.getItem(LS + '_prev') !== prevRaw) throw new Error('prev verify failed');
+          } catch (e2) {
+            try { localStorage.removeItem(LS + '_prev'); } catch (e5) {}
+          }
         } else {
           try { localStorage.removeItem(LS + '_prev'); } catch (e3) {}
         }
