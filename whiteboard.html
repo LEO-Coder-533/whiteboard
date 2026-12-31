@@ -468,7 +468,9 @@ button{font:inherit;color:inherit}
       return { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad };
     }
     if (o.type === 'line' || o.type === 'arrow') {
-      var pd = Math.max(o.width || 2, 6) / 2 + 2;
+      var pd = (o.type === 'arrow')
+        ? Math.max(arrowMetrics(o).headHalf, (o.width || 2) / 2) + 2
+        : Math.max(o.width || 2, 6) / 2 + 2;
       return {
         x0: Math.min(o.x1, o.x2) - pd, y0: Math.min(o.y1, o.y2) - pd,
         x1: Math.max(o.x1, o.x2) + pd, y1: Math.max(o.y1, o.y2) + pd
@@ -531,15 +533,31 @@ button{font:inherit;color:inherit}
     g.closePath();
   }
 
-  function arrowHead(g, o) {
-    var a = Math.atan2(o.y2 - o.y1, o.x2 - o.x1);
-    var L = Math.max(11, (o.width || 2) * 3.4);
+  function arrowMetrics(o) {
+    var w = Math.max(1, o.width || 2);
+    var len = Math.hypot(o.x2 - o.x1, o.y2 - o.y1);
+    var headLen = Math.min(len * 0.6, Math.max(13, w * 4.4));
+    var headHalf = Math.max(5.5, w * 2.2);
+    return { w: w, len: len, headLen: headLen, headHalf: headHalf, ang: Math.atan2(o.y2 - o.y1, o.x2 - o.x1) };
+  }
+  function drawArrow(g, o) {
+    var m = arrowMetrics(o);
+    if (m.len < 0.5) return;
+    var ca = Math.cos(m.ang), sa = Math.sin(m.ang);
+    var bx = o.x2 - ca * m.headLen, by = o.y2 - sa * m.headLen;
+    g.strokeStyle = o.color;
+    g.lineWidth = m.w;
+    g.lineCap = 'butt';
+    g.beginPath();
+    g.moveTo(o.x1, o.y1);
+    g.lineTo(o.x2 - ca * m.headLen * 0.8, o.y2 - sa * m.headLen * 0.8);
+    g.stroke();
+    g.fillStyle = o.color;
     g.beginPath();
     g.moveTo(o.x2, o.y2);
-    g.lineTo(o.x2 - L * Math.cos(a - 0.42), o.y2 - L * Math.sin(a - 0.42));
-    g.lineTo(o.x2 - L * Math.cos(a + 0.42), o.y2 - L * Math.sin(a + 0.42));
+    g.lineTo(bx - sa * m.headHalf, by + ca * m.headHalf);
+    g.lineTo(bx + sa * m.headHalf, by - ca * m.headHalf);
     g.closePath();
-    g.fillStyle = o.color;
     g.fill();
   }
 
@@ -613,13 +631,14 @@ button{font:inherit;color:inherit}
       return;
     }
     if (o.type === 'line' || o.type === 'arrow') {
+      if (o.type === 'arrow') { drawArrow(g, o); return; }
       g.strokeStyle = o.color;
       g.lineWidth = o.width;
+      g.lineCap = 'round';
       g.beginPath();
       g.moveTo(o.x1, o.y1);
       g.lineTo(o.x2, o.y2);
       g.stroke();
-      if (o.type === 'arrow') arrowHead(g, o);
       return;
     }
     if (o.type === 'rect') {
@@ -698,13 +717,28 @@ button{font:inherit;color:inherit}
     var a = toScreen(bb.x0, bb.y0), b = toScreen(bb.x1, bb.y1);
     var x = Math.min(a.x, b.x) - 7, y = Math.min(a.y, b.y) - 7;
     var w = Math.abs(b.x - a.x) + 14, h = Math.abs(b.y - a.y) + 14;
+    var only = sel.length === 1 ? byId(sel[0]) : null;
     ctx.save();
-    ctx.strokeStyle = '#2f6fe4';
-    ctx.lineWidth = 1.5;
-    ctx.setLineDash([6, 4]);
-    ctx.strokeRect(x, y, w, h);
-    ctx.setLineDash([]);
-    if (sel.length === 1 && canResize(byId(sel[0]))) {
+    if (!isLinear(only)) {
+      ctx.strokeStyle = '#2f6fe4';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(x, y, w, h);
+      ctx.setLineDash([]);
+    }
+    if (isLinear(only)) {
+      var e1 = toScreen(only.x1, only.y1), e2 = toScreen(only.x2, only.y2);
+      [e1, e2].forEach(function (pt) {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#2f6fe4';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 6.5, 0, 6.2832);
+        ctx.fill();
+        ctx.stroke();
+      });
+    }
+    if (sel.length === 1 && canResize(only)) {
       var corners = [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];
       corners.forEach(function (c) {
         ctx.fillStyle = '#ffffff';
@@ -795,6 +829,7 @@ button{font:inherit;color:inherit}
 
   /* ---------- hit testing ---------- */
   function canResize(o) { return o && (o.type === 'rect' || o.type === 'ellipse' || o.type === 'sticky' || o.type === 'image' || o.type === 'text'); }
+  function isLinear(o) { return !!o && (o.type === 'line' || o.type === 'arrow'); }
   function hitObj(o, x, y, tol) {
     if (o.type === 'stroke') {
       var t = (o.width || 2) / 2 + tol;
@@ -822,6 +857,13 @@ button{font:inherit;color:inherit}
   function hitHandle(p) {
     if (sel.length !== 1) return null;
     var o = byId(sel[0]);
+    if (!o) return null;
+    if (isLinear(o)) {
+      var p1 = toScreen(o.x1, o.y1), p2 = toScreen(o.x2, o.y2);
+      if (Math.hypot(p.x - p1.x, p.y - p1.y) <= 18) return { corner: 'p1', bb: bboxOf(o) };
+      if (Math.hypot(p.x - p2.x, p.y - p2.y) <= 18) return { corner: 'p2', bb: bboxOf(o) };
+      return null;
+    }
     if (!canResize(o)) return null;
     var bb = bboxOf(o);
     var a = toScreen(bb.x0, bb.y0), b = toScreen(bb.x1, bb.y1);
@@ -850,6 +892,8 @@ button{font:inherit;color:inherit}
     if (c.indexOf('s') >= 0) y1 = Math.max(w.y, y0 + 24);
     var o = byId(a.id);
     if (!o) return;
+    if (a.corner === 'p1') { o.x1 = w.x; o.y1 = w.y; return; }
+    if (a.corner === 'p2') { o.x2 = w.x; o.y2 = w.y; return; }
     if (o.type === 'rect' || o.type === 'ellipse') {
       o.x1 = x0; o.y1 = y0; o.x2 = x1; o.y2 = y1;
       return;

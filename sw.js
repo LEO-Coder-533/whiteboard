@@ -1,5 +1,5 @@
 /* لوح أبيض - service worker: keeps every file on the device for offline use */
-var CACHE = 'whiteboard-v1';
+var CACHE = 'whiteboard-v2';
 var FILES = [
   './',
   './index.html',
