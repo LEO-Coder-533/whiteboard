@@ -3,6 +3,6 @@
       "target": {
         "namespace": "android_app",
         "package_name": "io.github.leo_coder_533.twa",
-        "sha256_cert_fingerprints": ["F6:E0:A7:21:29:A8:5F:67:A7:8E:5E:61:F7:84:24:AE:3C:F6:01:EB:80:A4:6D:14:CD:26:A6:F0:F1:96:FA:AE"]
+        "sha256_cert_fingerprints": ["D3:E2:2A:A1:E0:AC:B2:AB:C3:42:54:31:6E:F0:5A:84:0D:9E:8F:BD:0A:63:7F:4E:FD:68:0E:EB:D0:FD:4A:E9"]
       }
     }]
