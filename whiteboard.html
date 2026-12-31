@@ -77,6 +77,12 @@ button{font:inherit;color:inherit}
 #menu button svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;color:#5c6b7d}
 #editor{position:fixed;display:none;border:0;outline:0;resize:none;overflow:hidden;z-index:25;margin:0;
   font-family:inherit;direction:rtl;text-align:right;-webkit-user-select:text;user-select:text;box-shadow:0 0 0 1px rgba(47,111,228,.45)}
+#btnFocusExit{position:fixed;top:calc(10px + env(safe-area-inset-top));inset-inline-start:10px;width:40px;height:40px;
+  display:none;place-items:center;border:1px solid var(--line);background:rgba(255,255,255,.92);border-radius:50%;
+  box-shadow:var(--shadow);z-index:35;cursor:pointer;color:#33414f}
+#btnFocusExit svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+body.focus #btnFocusExit{display:grid}
+body.focus #topbar,body.focus #tools,body.focus #opts,body.focus #zoombar,body.focus #panel,body.focus #menu{display:none!important}
 #toast{position:fixed;bottom:calc(76px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%) translateY(12px);
   background:#1f2933;color:#fff;padding:9px 14px;border-radius:9px;font-size:13px;opacity:0;pointer-events:none;
   transition:opacity .18s,transform .18s;z-index:60;max-width:86vw;text-align:center}
@@ -122,6 +128,9 @@ button{font:inherit;color:inherit}
   </button>
   <button id="btnFitTop" class="btn" title="ظبط الكل">
     <svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
+  </button>
+  <button id="btnFocus" class="btn" title="إخفاء الأدوات (F)">
+    <svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/><path d="M9 9l6 6"/></svg>
   </button>
   <button id="btnExport" class="btn" title="تصدير">
     <svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 11l4 4 4-4"/><path d="M5 19h14"/></svg>
@@ -215,6 +224,9 @@ button{font:inherit;color:inherit}
 <textarea id="editor" spellcheck="false"></textarea>
 <input type="file" id="fileimg" accept="image/*" hidden>
 <input type="file" id="filejson" accept="application/json,.json" hidden>
+<button id="btnFocusExit" title="إرجاع الأدوات (F)">
+  <svg viewBox="0 0 24 24"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/><path d="M15 9l-6 6"/></svg>
+</button>
 <div id="toast"></div>
 <script>
 (function () {
@@ -1298,6 +1310,8 @@ button{font:inherit;color:inherit}
     miImport: document.getElementById('miImport'),
     btnImage: document.getElementById('btnImage'),
     btnDelete: document.getElementById('btnDelete'),
+    btnFocus: document.getElementById('btnFocus'),
+    btnFocusExit: document.getElementById('btnFocusExit'),
     fileimg: document.getElementById('fileimg'),
     filejson: document.getElementById('filejson'),
     toast: document.getElementById('toast')
@@ -1518,6 +1532,16 @@ button{font:inherit;color:inherit}
   el.btnZoomIn.addEventListener('click', function () { zoomAt(W / 2, H / 2, 1.25); });
   el.btnZoomOut.addEventListener('click', function () { zoomAt(W / 2, H / 2, 0.8); });
   el.btnImage.addEventListener('click', function () { el.fileimg.click(); });
+
+  function setFocus(on) {
+    document.body.classList.toggle('focus', !!on);
+    if (on) { sel = []; el.menu.classList.remove('open'); closePanel(); }
+    dirty = true;
+    setTimeout(resize, 60);
+  }
+  function toggleFocus() { setFocus(!document.body.classList.contains('focus')); }
+  el.btnFocus.addEventListener('click', toggleFocus);
+  el.btnFocusExit.addEventListener('click', function () { setFocus(false); });
 
   el.tools.addEventListener('click', function (e) {
     var b = e.target.closest ? e.target.closest('.t[data-tool]') : null;
@@ -1878,7 +1902,11 @@ button{font:inherit;color:inherit}
       if (sel.length) { e.preventDefault(); deleteSelection(); }
       return;
     }
-    if (e.key === 'Escape') { sel = []; el.menu.classList.remove('open'); closePanel(); dirty = true; return; }
+    if (e.key === 'Escape') {
+      if (document.body.classList.contains('focus')) { setFocus(false); return; }
+      sel = []; el.menu.classList.remove('open'); closePanel(); dirty = true; return;
+    }
+    if (k === 'f' && !meta) { e.preventDefault(); toggleFocus(); return; }
     if (e.key === ' ') { spacePan = true; cv.style.cursor = 'grab'; e.preventDefault(); return; }
     if (e.key === '+' || e.key === '=') { zoomAt(W / 2, H / 2, 1.2); return; }
     if (e.key === '-') { zoomAt(W / 2, H / 2, 0.83); return; }
